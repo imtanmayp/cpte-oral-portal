@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>CPTE Oral Assessment Portal</title>
+<meta name="claude:search" content="A practice Portal for the CPTE physiotherapy oral exam. Load cases from JSON, read the client profile, then answer questions aloud with live speech-to-text, a station timer, highlighter and scratchpad. Resembles an OSCE or oral board exam portal.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<script src="https://cdn.tailwindcss.com/3.4.17"></script>
+<script src="https://cdn.jsdelivr.net/npm/react@18.3.1/umd/react.production.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/react-dom@18.3.1/umd/react-dom.production.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/htm@3.1.1/dist/htm.umd.js"></script>
+<style>
+:root{color-scheme:light dark;--bg:#f3f4f6;--tx:#111;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#1b1f27;--tx:#eee}}
+:root[data-theme="dark"]{--bg:#1b1f27;--tx:#eee}
+html,body{height:100%;margin:0}body{background:var(--bg);color:var(--tx);font-family:Inter,Arial,Helvetica,sans-serif}
+.card{background:#fff;color:#000}mark{background:#fde047;cursor:pointer}
+@keyframes pl{50%{opacity:.35}}.pulse{animation:pl 1s infinite}
+</style></head><body><div id="root" class="h-full"></div>
+<script>
+const {useState,useEffect,useRef,useMemo,memo}=React;const html=htm.bind(React.createElement);
+const SAMPLE={caseId:"CASE-001",clientProfile:{clientName:"Zara",age:"52",gender:"Female",occupation:"Accountant, team manager"},practiceSetting:"Private practice clinic",
+subjectiveInformation:{reasonForReferral:["Chronic right shoulder pain."],historyOfPresentCondition:["Gradual onset of right shoulder pain over 6 months, worsening in the past 8 weeks.","Difficulty with overhead activities and dressing.","Pain: NPRS 3/10 at best, 6/10 at worst, dull ache and occasional sharp pain with movement."],pastMedicalHistory:["Unremarkable."],socialEnvironmentalHistory:["Prolonged desk work, often exceeding 10-hour workdays.","Single mother to three kids aged 16, 14, and 9."],managementHistory:["First time attending physiotherapy."],clientGoalsExpectations:["Reduce pain, especially when doing work-related tasks and daily activities at home."]},
+objectiveInformation:{physiotherapyAssessment:["Observation: Mild swelling over the right shoulder, no redness.","ROM: Limited active and passive abduction and external rotation due to pain.","(+) Neer Test.","(+) Hawkins-Kennedy Test."]},
+clinicalScenario:"You are seeing Zara for a one-hour initial physiotherapy session.\n\nZara tells you that she has a very demanding work and home life, and she doesn't have a lot of time for self-care.\n\nDuring your assessment, you notice that Zara seems unfocused and uninterested in what you are saying. She frequently gets distracted by notifications on her smartwatch, and steps away to take a work-related call. When she gets back in the room, she says:\n\n\"Can we do things faster and finish the session early? I need to get back to work.\"",
+questions:[{questionNumber:1,prompt:"Discuss the clinical reasoning process you should use to determine the cause of Zara's shoulder pain. In your response, include:",bulletPoints:["The MOST likely diagnosis given the available findings, and what findings support this diagnosis.","TWO differential diagnoses that you should consider and explain why these can be ruled out given the available findings."]},
+{questionNumber:2,prompt:"Discuss how you should approach communicating with Zara today. In your response, include:",bulletPoints:["The factors that may affect communication.","How you should address the potential barriers to communication.","The strategies that you should use to ensure that she understands the relevant aspects of her care before leaving her first physiotherapy session."]},
+{questionNumber:3,prompt:"How should you address Zara's limited time for self-care and support her engagement in physiotherapy?",bulletPoints:[]}]};
+const TEMPLATE=JSON.stringify({examTitle:"CPTE Practice Set 1",cases:[SAMPLE]},null,2);
+const GP="You are a CPTE oral exam grader. Grade each answer in outputJson against its case. Be concise. Per question output: **Expected Topics**; **Covered vs. Missed**; **Score** (/10); **Model Answer** (brief, high-yield). End with the **Overall Score** (/100) and the top 3 fixes. Answers are speech-to-text, so ignore typos.";
+const GENP=String.raw`Generate exactly 10 realistic Canadian Physiotherapy Examination (CPTE) Oral Assessment cases in valid JSON format. Randomize the clinical topics, client demographics, Canadian practice settings, and interpersonal/professional barriers on every run so each set is distinct and covers the full breadth of CPTE competencies.
+
+### Topic Coverage Across All 10 Cases:
+1. Musculoskeletal — Upper Limb (shoulder, elbow, or wrist/hand)
+2. Musculoskeletal — Lower Limb (hip, knee, or ankle/foot)
+3. Musculoskeletal — Spine (cervical, thoracic, or lumbar)
+4. Neurological (stroke, ABI, spinal cord, or neurodegenerative)
+5. Cardiorespiratory (COPD, heart failure, post-op thoracic/cardiac, or pulmonary rehab)
+6. Geriatrics / Older Adults (falls, frailty, OA, or home/LTC mobility)
+7. Pediatrics (developmental delay, neuromuscular, or pediatric MSK/cardiorespiratory)
+8. Women's / Pelvic Health or Complex Chronic Pain / Multisystem
+9. Acute Care / Early Mobilization & Discharge Planning (acute hospital)
+10. Ethics, Consent, Privacy, Delegation, Boundaries, or Interprofessional Practice
+
+### Size & Structure Rules:
+- Keep every case concise and high-yield, matching the length and bullet density of the example below. Do not write long walls of text.
+- clientProfile: clientName, age, gender, occupation (concise strings).
+- practiceSetting: 1 short phrase.
+- subjectiveInformation:
+  - reasonForReferral: 1 bullet.
+  - historyOfPresentCondition: 2–3 concise bullets (onset, functional limits, symptom rating such as NPRS or Borg).
+  - pastMedicalHistory: 1 concise bullet.
+  - socialEnvironmentalHistory: 2 concise bullets (work, living environment, family/support).
+  - managementHistory: 1 concise bullet.
+  - clientGoalsExpectations: 1 concise bullet.
+- objectiveInformation:
+  - physiotherapyAssessment: 3–4 concise bullets (observation, ROM/strength/vitals/mobility, special tests or outcome measures).
+- clinicalScenario: 3 short paragraphs separated by \n\n (~80–120 words total), setting up the session and introducing a realistic communication, time, consent, safety, emotional, or ethical challenge ending with a direct quote.
+- questions: Exactly 3 questions per case:
+  - Question 1: Clinical reasoning / diagnosis / priority question with 2 concise bulletPoints.
+  - Question 2: Communication / education / safety / consent question with 3 concise bulletPoints.
+  - Question 3: Focused follow-up question (bulletPoints: []).
+
+### Strict JSON Formatting Rules:
+- Output ONLY raw, valid JSON (no markdown code fences and no text before or after).
+- Escape every double quote inside string values as \" and use \n\n for paragraph breaks inside clinicalScenario.
+- Use "caseId": "CASE-001" through "CASE-010".
+
+### Exact JSON Structure to Match:
+`+TEMPLATE;
+
+const fb=t=>{const a=document.createElement("textarea");a.value=t;document.body.appendChild(a);a.select();try{document.execCommand("copy")}catch(e){}a.remove()};
+const copy=t=>{try{navigator.clipboard.writeText(t).catch(()=>fb(t))}catch(e){fb(t)}};
+const fmt=s=>String(Math.floor(Math.abs(s)/60)).padStart(2,"0")+":"+String(Math.abs(s)%60).padStart(2,"0");
+const wc=t=>(t.trim()?t.trim().split(/\s+/).length:0);
+function beep(n=1){try{const c=new AudioContext();for(let i=0;i<n;i++){const o=c.createOscillator(),g=c.createGain();o.connect(g);g.connect(c.destination);o.frequency.value=880;g.gain.value=.15;o.start(c.currentTime+i*.4);o.stop(c.currentTime+i*.4+.25)}}catch(e){}}
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+
+const Bar=({children,light})=>html`<div class=${"px-3 py-1.5 font-bold border border-[#ccc] "+(light?"bg-[#8CE0FF] text-black":"bg-[#001F5B] text-white text-center py-2.5 text-lg")}>${children}</div>`;
+const Row=({k,items})=>html`<div class="grid grid-cols-[30%_70%] border border-t-0 border-[#ccc] text-sm"><div class="p-2 font-semibold border-r border-[#ccc]">${k}</div><div class="p-2">${items.length==1&&k.length<12?items[0]:html`<ul class="list-disc pl-5">${items.map((x,i)=>html`<li key=${i}>${x}</li>`)}</ul>`}</div></div>`;
+const Profile=memo(({c})=>{const p=c.clientProfile,s=c.subjectiveInformation;return html`<div class="card">
+<${Bar}>Client Profile<//>
+${[["Client name",p.clientName],["Age",p.age],["Gender",p.gender],["Occupation",p.occupation]].map(([k,v])=>html`<div key=${k} class="grid grid-cols-[30%_70%] border border-t-0 border-[#ccc] text-sm"><div class="p-1.5 font-semibold border-r border-[#ccc]">${k}</div><div class="p-1.5">${v}</div></div>`)}
+<${Bar} light=${1}>Practice Setting<//><div class="p-2 border border-t-0 border-[#ccc] text-sm">${c.practiceSetting}</div>
+<${Bar} light=${1}>Subjective Information<//>
+<${Row} k="Reason for referral" items=${s.reasonForReferral}/><${Row} k="History of present condition" items=${s.historyOfPresentCondition}/><${Row} k="Past medical history" items=${s.pastMedicalHistory}/><${Row} k="Social/Environmental history" items=${s.socialEnvironmentalHistory}/><${Row} k="Management history" items=${s.managementHistory}/><${Row} k="Client goals/expectations" items=${s.clientGoalsExpectations}/>
+<${Bar} light=${1}>Objective Information<//><${Row} k="Physiotherapy assessment" items=${c.objectiveInformation.physiotherapyAssessment}/>
+<div class="mt-3"><${Bar}>Clinical Scenario<//></div>
+<div class="p-3 border border-t-0 border-[#ccc] text-sm whitespace-pre-line leading-relaxed">${c.clinicalScenario}</div></div>`});
+
+function Q({q,val,set,dict}){
+ const [rec,setRec]=useState(false),[interim,setInterim]=useState(""),[el,setEl]=useState(0),[lvl,setLvl]=useState(0),[err,setErr]=useState(""),[cf,setCf]=useState(false);
+ const R=useRef({}),V=useRef(val);V.current=val;
+ const add=t=>{const cur=V.current;set(cur+(cur&&!/\s$/.test(cur)?" ":"")+t.trim())};
+ const stop=()=>{const r=R.current;r.active=false;if(r.unsubs){r.unsubs.forEach(f=>f&&f());r.unsubs=null;try{dict.stop().catch(()=>{})}catch(e){}}
+  try{r.rec&&r.rec.stop()}catch(e){}r.rec=null;clearInterval(r.tm);cancelAnimationFrame(r.raf);r.stream&&r.stream.getTracks().forEach(t=>t.stop());r.stream=null;r.ctx&&r.ctx.close().catch(()=>{});r.ctx=null;setRec(false);setInterim("");setLvl(0)};
+ useEffect(()=>()=>{if(R.current.active)stop()},[]);
+ const start=async()=>{const r=R.current;setErr("");
+  if(dict){r.active=true;setRec(true);r.tm=setInterval(()=>setEl(x=>x+1),1000);
+   r.unsubs=[dict.onPartial(({text})=>setInterim(text)),dict.onFinal(({text})=>{add(text);setInterim("")}),dict.onState(({state})=>{if(state==="idle"&&r.active)stop()})];
+   try{await dict.start()}catch(e){stop();if(!e||e.code!=="stopped")setErr(e&&e.code==="not_granted"?"Microphone not allowed. Allow it when prompted, then retry.":"Dictation unavailable: "+((e&&e.message)||"error"))}
+   return}
+  if(!SR){setErr("Speech recognition is not supported in this browser. Use Chrome or Edge, or type your answer.");return}
+  try{r.stream=await navigator.mediaDevices.getUserMedia({audio:true})}catch(e){setErr("Microphone blocked ("+(e.name||"error")+"). If this view is embedded, open the artifact in its own browser tab and allow the mic.");return}
+  r.active=true;setRec(true);
+  const mk=()=>{const rc=new SR();rc.continuous=true;rc.interimResults=true;rc.lang="en-CA";
+   rc.onresult=e=>{let f="",i="";for(let k=e.resultIndex;k<e.results.length;k++){const t=e.results[k][0].transcript;e.results[k].isFinal?f+=t:i+=t}
+    if(f)add(f);setInterim(i)};
+   rc.onerror=e=>{if(e.error==="not-allowed"||e.error==="service-not-allowed"){setErr("Speech service permission denied.");stop()}};
+   rc.onend=()=>{if(r.active){setTimeout(()=>{if(r.active){try{r.rec=mk();r.rec.start()}catch(e){}}},150)}};
+   return rc};
+  r.rec=mk();try{r.rec.start()}catch(e){}
+  r.tm=setInterval(()=>setEl(x=>x+1),1000);
+  try{const c=new AudioContext(),a=c.createAnalyser();c.createMediaStreamSource(r.stream).connect(a);r.ctx=c;const d=new Uint8Array(a.frequencyBinCount);
+   const loop=()=>{a.getByteTimeDomainData(d);let m=0;d.forEach(v=>m=Math.max(m,Math.abs(v-128)));setLvl(Math.min(100,m*1.6));r.raf=requestAnimationFrame(loop)};loop()}catch(e){}
+ };
+ const words=wc(val+" "+interim),wpm=el>5?Math.round(words/(el/60)):0;
+ return html`<div class="border border-t-0 border-[#ccc] p-3 card">
+  <div class="font-bold mb-1">Question ${q.questionNumber}</div><div class="text-[15px]">${q.prompt}</div>
+  ${q.bulletPoints.length>0&&html`<ul class="list-disc pl-8 mt-1 text-[15px]">${q.bulletPoints.map((b,i)=>html`<li key=${i}>${b}</li>`)}</ul>`}
+  <div class="flex flex-wrap items-center gap-3 mt-3">
+   <button onClick=${rec?stop:start} class=${"px-3 py-1.5 rounded font-semibold text-white "+(rec?"bg-red-600":"bg-[#001F5B]")}>${rec?"■ Stop Recording":"● Start Recording"}</button>
+   ${rec&&html`<span class="flex items-center gap-1 text-red-600 font-semibold text-sm"><span class="w-2.5 h-2.5 rounded-full bg-red-600 pulse"></span>REC</span>`}
+   <span class="text-sm font-mono">${fmt(el)}</span>
+   <div class="w-24 h-2 bg-gray-200 rounded overflow-hidden"><div class="h-full bg-green-500" style=${{width:lvl+"%"}}></div></div>
+   <span class="text-xs text-gray-600">${words} words · ${wpm} wpm ${wpm>170?"(fast)":wpm&&wpm<110?"(slow)":""}</span>
+  </div>
+  ${err&&html`<div class="text-sm text-red-700 mt-1">${err}</div>`}
+  <textarea value=${val} onChange=${e=>set(e.target.value)} rows="7" placeholder="Your transcribed answer appears here. You can edit it (e.g. supraspinatus, Hawkins-Kennedy)." class="w-full mt-2 border border-[#ccc] p-2 text-sm bg-white text-black"></textarea>
+  ${interim&&html`<div class="text-sm text-gray-400 italic px-1">${interim}</div>`}
+  ${cf?html`<span class="text-xs mt-1 inline-block">Clear this answer? <button class="underline text-red-700" onClick=${()=>{if(rec)stop();set("");setEl(0);setCf(false)}}>Yes</button> · <button class="underline" onClick=${()=>setCf(false)}>No</button></span>`:html`<button onClick=${()=>setCf(true)} class="text-xs underline mt-1 text-gray-700">Clear / Re-record</button>`}
+ </div>`}
+
+function MicCheck({dict}){
+ const [st,setSt]=useState(""),[txt,setTxt]=useState("");
+ const go=async()=>{setTxt("");setSt("Listening… say a sentence");
+  if(dict){const u=[dict.onPartial(({text})=>setTxt(text)),dict.onFinal(({text})=>{setTxt(x=>(x+" "+text).trim());setSt("Working.")})];try{await dict.start();setTimeout(()=>{dict.stop().catch(()=>{});u.forEach(f=>f&&f())},6000)}catch(e){u.forEach(f=>f&&f());setSt(e&&e.code==="not_granted"?"Microphone not allowed.":"Dictation unavailable.")}return}
+  if(!SR){setSt("Not supported here. Use Chrome or Edge.");return}
+  try{const m=await navigator.mediaDevices.getUserMedia({audio:true});m.getTracks().forEach(t=>t.stop())}catch(e){setSt("Mic blocked ("+e.name+"). Open the artifact in its own browser tab and allow the mic.");return}
+  const rc=new SR();rc.interimResults=true;rc.onresult=e=>{setTxt([...e.results].map(x=>x[0].transcript).join(" "));setSt("Working.")};rc.onerror=e=>setSt("Error: "+e.error);rc.start()};
+ return html`<div class="card border border-[#ccc] p-3 rounded"><div class="font-bold mb-1">Microphone & Speech Recognition Check</div>
+ <button onClick=${go} class="bg-[#001F5B] text-white px-3 py-1 rounded text-sm">Test microphone</button> <span class="text-sm ml-2">${st}</span>
+ ${txt&&html`<div class="mt-2 text-sm bg-gray-100 p-2">${txt}</div>`}</div>`}
+
+function Modal({title,text,onClose}){return html`<div class="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4"><div class="card rounded p-4 w-full max-w-2xl"><div class="font-bold mb-2">${title}</div><textarea readOnly value=${text} rows="16" class="w-full border border-[#ccc] p-2 font-mono text-xs bg-white text-black" onFocus=${e=>e.target.select()}></textarea><div class="mt-2 flex gap-2"><button class="bg-[#001F5B] text-white px-3 py-1 rounded" onClick=${()=>{try{navigator.clipboard.writeText(text)}catch(e){}}}>Copy</button><button class="border px-3 py-1 rounded" onClick=${onClose}>Close</button></div></div></div>`}
+
+function App(){
+ const [cases,setCases]=useState([]),[idx,setIdx]=useState(0),[stage,setStage]=useState("setup"),[title,setTitle]=useState("");
+ const [ans,setAns]=useState({}),[prep,setPrep]=useState(300),[prepMin,setPrepMin]=useState(5),[examMin,setExamMin]=useState(15),[left,setLeft]=useState(900);
+ const [hl,setHl]=useState(false),[pad,setPad]=useState(false),[notes,setNotes]=useState({}),[modal,setModal]=useState(null),[tpl,setTpl]=useState(false),[msg,setMsg]=useState(""),[skipPrep,setSkipPrep]=useState(false),[mode,setMode]=useState("exam"),[paste,setPaste]=useState("");
+ const c=cases[idx];const [smp,setSmp]=useState(null),[gen,setGen]=useState(""),[dict,setDict]=useState(null),[dl,setDl]=useState(null),[toast,setToast]=useState(""),[nx,setNx]=useState(false);
+ useEffect(()=>{if(window.claude&&claude.use){claude.use("dictation").then(x=>setDict(()=>x)).catch(()=>{});claude.use("downloads").then(x=>setDl(()=>x)).catch(()=>{});claude.use("sample").then(x=>setSmp(()=>x)).catch(()=>{})}},[]);
+ const tst=(m,d=7000)=>{setToast(m);setTimeout(()=>setToast(""),d)};
+ const load=(arr,t)=>{setCases(arr);setIdx(0);setTitle(t||"");setStage("setup");setMsg(arr.length+" case(s) loaded.")};
+ const sample=()=>load([SAMPLE],"CPTE Practice Set 1");
+ const onFile=f=>{if(!f)return;const rd=new FileReader();rd.onload=()=>{try{const j=JSON.parse(rd.result);const arr=Array.isArray(j)?j:j.cases?j.cases:[j];if(!arr.every(x=>x.clientProfile&&x.questions))throw 0;load(arr,j.examTitle)}catch(e){setMsg("Invalid JSON: cases need clientProfile and questions.")}};rd.readAsText(f)};
+ const loadPaste=()=>{try{const t=paste.replace(/```json|```/g,"").trim();const a=[t.indexOf("{"),t.indexOf("[")].filter(x=>x>=0);const j=JSON.parse(t.slice(Math.min(...a),Math.max(t.lastIndexOf("}"),t.lastIndexOf("]"))+1));const arr=Array.isArray(j)?j:j.cases?j.cases:[j];if(!arr.every(x=>x.clientProfile&&x.questions))throw 0;load(arr,j.examTitle);setPaste("")}catch(e){setMsg("Could not read that JSON. Paste the chatbot's full output.")}};
+ const openAI=u=>{window.open(u,"_blank","noopener,noreferrer");copy(GENP);tst("Prompt copied. Paste it into the chatbot, then paste the JSON it returns below.",9000)};
+ const begin=()=>{setIdx(0);setLeft(900);setStage("exam")};
+ const advance=()=>{if(idx<cases.length-1){setIdx(idx+1);setLeft(900)}else setStage("done")};
+  useEffect(()=>{if(stage!=="exam")return;const t=setInterval(()=>setLeft(p=>{const n=p-1;if(n===120)beep(2);if(n===0)beep(3);return n<0?0:n}),1000);return()=>clearInterval(t)},[stage]);
+ useEffect(()=>{if(stage==="exam"&&left===0&&mode==="exam")advance()},[left,stage]);
+ const onUp=()=>{if(!hl)return;const s=getSelection();if(!s.rangeCount||s.isCollapsed)return;try{const m=document.createElement("mark");s.getRangeAt(0).surroundContents(m);s.removeAllRanges()}catch(e){}};
+ const unmark=e=>{const m=e.target;if(m.tagName==="MARK"){const p=m.parentNode;while(m.firstChild)p.insertBefore(m.firstChild,m);p.removeChild(m)}};
+
+ const AREAS=["Musculoskeletal (MSK)","Neurological","Cardiorespiratory","Pediatrics or Geriatrics","Multisystem / Ethics, Consent & Interprofessional Practice"];
+ const gen5=async()=>{if(!smp)return;const out=[];try{for(let i=0;i<5;i++){setGen("Generating case "+(i+1)+" of 5…");
+  const r=await smp("Generate ONE realistic, exam-level Canadian CPTE Oral Assessment case. Practice area: "+AREAS[i]+". Include realistic Canadian clinical detail: NPRS pain scores, special tests or outcome measures, a specific practice setting (acute hospital, outpatient clinic, long-term care or home care), and a realistic interpersonal or ethical barrier in the clinicalScenario (e.g. language barrier, caregiver burnout, hesitant consent, competing discharge priorities). Exactly 3 questions: (1) clinical reasoning: the most likely diagnosis plus 2 differentials ruled out; (2) communication and patient education; (3) management, safety or ethics (bulletPoints may be empty for question 3). Do not reuse these client names: "+out.map(o=>o.clientProfile.clientName).join(", ")+". Output ONLY one raw valid JSON object, no markdown, no commentary, with this schema: {\"caseId\":\"String\",\"clientProfile\":{\"clientName\":\"\",\"age\":\"\",\"gender\":\"\",\"occupation\":\"\"},\"practiceSetting\":\"\",\"subjectiveInformation\":{\"reasonForReferral\":[],\"historyOfPresentCondition\":[],\"pastMedicalHistory\":[],\"socialEnvironmentalHistory\":[],\"managementHistory\":[],\"clientGoalsExpectations\":[]},\"objectiveInformation\":{\"physiotherapyAssessment\":[]},\"clinicalScenario\":\"paragraphs separated by \\n\\n\",\"questions\":[{\"questionNumber\":1,\"prompt\":\"\",\"bulletPoints\":[\"\",\"\"]}]}. Every list holds strings.",{cache:false});
+  const t=(r.text||"").replace(/```json|```/g,"").trim();const o=JSON.parse(t.slice(t.indexOf("{"),t.lastIndexOf("}")+1));if(!o.clientProfile||!o.questions)throw 0;o.caseId="CASE-00"+(i+1);out.push(o)}
+  load(out,"CPTE Oral Practice Set")}catch(e){if(out.length){load(out,"CPTE Oral Practice Set");setMsg(out.length+" case(s) generated; generation then stopped.")}else setMsg(e&&e.code==="not_granted"?"AI generation was not allowed.":"Generation failed. Try again.")}setGen("")};
+ const payload=()=>({gradingPrompt:GP,outputJson:{exam:title,exportedAt:new Date().toISOString(),cases:cases.map(k=>({caseId:k.caseId,clientProfile:k.clientProfile,practiceSetting:k.practiceSetting,subjective:k.subjectiveInformation,objective:k.objectiveInformation,scenario:k.clinicalScenario,questions:k.questions.map(q=>({n:q.questionNumber,prompt:q.prompt,bullets:q.bulletPoints,answer:(ans[k.caseId]||{})[q.questionNumber]||""}))}))}});
+ const save=p=>{const t=JSON.stringify(p,null,2);if(dl){return dl.save({filename:"cpte-transcripts.json",data:new Blob([t],{type:"application/json"})}).then(()=>true).catch(()=>false)}setModal({title:"JSON (copy and save as .json)",text:t});return Promise.resolve(false)};
+ const exportJ=()=>{save(payload()).then(ok=>ok&&tst("JSON saved."))};
+ const submit=()=>{const p=payload(),text=p.gradingPrompt+"\n\n"+JSON.stringify(p.outputJson),q=encodeURIComponent(text),long=q.length>6000;
+  window.open(long?"https://chatgpt.com/":"https://chatgpt.com/?q="+q,"_blank","noopener,noreferrer");copy(text);
+  save(p).then(ok=>tst(long?"Prompt & JSON copied — paste (Ctrl/Cmd+V) into ChatGPT":"Prompt & JSON copied"+(ok?", file saved":"")+". If ChatGPT is blocked or blank, use the link and paste (Ctrl/Cmd+V).",12000))};
+ const setA=(n,v)=>setAns(a=>({...a,[c.caseId]:{...(a[c.caseId]||{}),[n]:v}}));
+ const btn="bg-white text-[#001F5B] font-semibold text-xs px-2 py-1 rounded";
+ return html`<div class="h-full flex flex-col">
+ <div class="bg-[#001F5B] text-white px-3 py-2 flex flex-wrap items-center gap-2">
+  <div class="font-bold mr-auto">CPTE Oral Assessment Simulation Portal</div>
+  ${cases.length>0&&!(mode==="exam"&&stage==="exam")&&html`<select value=${idx} onChange=${e=>{setIdx(+e.target.value);if(mode==="practice"&&stage==="exam")setLeft(900);else setStage("setup")}} class="text-black text-xs p-1 rounded">${cases.map((k,i)=>html`<option key=${i} value=${i}>${k.caseId} – ${k.clientProfile.clientName}</option>`)}</select>`}
+  <label class=${btn+" cursor-pointer"}>Import Cases (JSON)<input type="file" accept=".json" class="hidden" onChange=${e=>onFile(e.target.files[0])}/></label>
+  <button class=${btn} onClick=${sample}>Load Sample Case</button>
+  <button class=${btn} onClick=${exportJ}>Export Transcripts (JSON)</button>
+  ${stage!=="setup"&&html`<button class="bg-green-500 text-black font-semibold text-xs px-2 py-1 rounded" onClick=${submit}>Submit to ChatGPT</button>`}
+ </div>
+ ${stage==="setup"&&html`<div class="flex-1 overflow-auto p-4"><div class="max-w-2xl mx-auto space-y-3">
+  <div class="card border border-[#ccc] rounded p-4"><div class="font-bold text-lg mb-2">${title||"Setup"}</div>
+   <p class="text-sm mb-3">Import a .json file of cases, or begin with the built-in sample (Zara – Chronic Right Shoulder Pain).</p>
+   <button class="bg-[#001F5B] text-white px-3 py-2 rounded" onClick=${sample}>Start with Built-in Sample Case</button>
+   
+   ${msg&&html`<div class="text-sm mt-2 text-gray-700">${msg}</div>`}
+   ${c&&html`<div class="mt-4 text-sm"><div class="font-semibold mb-1">Mode</div>
+    <label class="block"><input type="radio" checked=${mode==="exam"} onChange=${()=>setMode("exam")}/> Exam: 15:00 per case, auto-advances at 0:00, auto-submits after the last case</label>
+    <label class="block"><input type="radio" checked=${mode==="practice"} onChange=${()=>setMode("practice")}/> Practice: no auto-advance or auto-submit, switch cases freely</label>
+    <div class="mt-1 text-gray-600">${cases.length} case(s), 15:00 each, no reading time.</div></div>
+    <button class="mt-3 bg-green-700 text-white px-4 py-2 rounded font-semibold" onClick=${begin}>Start ${mode==="exam"?(cases.length>1?"Back-to-Back Exam":"Exam"):"Practice"}</button>`}</div>
+  <div class="card border border-[#ccc] rounded p-4"><div class="font-bold mb-1">Generate 10 new cases with AI</div>
+   <p class="text-sm mb-2">Copies the prompt and opens a chatbot. Paste the prompt there, then paste the JSON it returns below.</p>
+   <div class="flex flex-wrap gap-2"><button class="bg-purple-700 text-white px-3 py-1.5 rounded text-sm" onClick=${()=>openAI("https://chatgpt.com/")}>Open ChatGPT</button><button class="bg-purple-700 text-white px-3 py-1.5 rounded text-sm" onClick=${()=>openAI("https://gemini.google.com/app")}>Open Gemini</button><button class="border px-3 py-1.5 rounded text-sm" onClick=${()=>{copy(GENP);tst("Prompt copied.")}}>Copy Cases Prompt</button></div>
+   <textarea value=${paste} onChange=${e=>setPaste(e.target.value)} rows="5" placeholder="Paste the cases JSON here" class="w-full mt-3 border border-[#ccc] p-2 text-xs font-mono bg-white text-black"></textarea>
+   <button disabled=${!paste.trim()} class="mt-1 bg-[#001F5B] text-white px-3 py-1.5 rounded text-sm disabled:opacity-50" onClick=${loadPaste}>Load Pasted Cases</button></div>
+  <${MicCheck} dict=${dict}/>
+  <div class="card border border-[#ccc] rounded p-3"><button class="font-bold text-sm" onClick=${()=>setTpl(!tpl)}>${tpl?"▾":"▸"} Sample Input JSON Template</button>${tpl&&html`<div><pre class="text-xs overflow-auto max-h-72 bg-gray-100 p-2 mt-2">${TEMPLATE}</pre><button class="text-xs underline" onClick=${()=>{try{navigator.clipboard.writeText(TEMPLATE)}catch(e){}}}>Copy template</button></div>`}</div>
+ </div></div>`}
+ ${stage==="done"&&html`<div class="flex-1 overflow-auto p-4"><div class="max-w-xl mx-auto card border border-[#ccc] rounded p-4 text-center"><div class="font-bold text-lg mb-3">All ${cases.length} case(s) complete</div><button class="bg-green-700 text-white px-4 py-2 rounded font-semibold" onClick=${submit}>Submit to ChatGPT</button><button class="underline text-sm ml-3" onClick=${exportJ}>Export JSON</button><button class="underline text-sm ml-3" onClick=${()=>setStage("setup")}>Back to setup</button></div></div>`}
+ ${stage==="exam"&&c&&html`<div class="flex-1 min-h-0 flex flex-col md:flex-row">
+  <div class="md:w-1/2 overflow-auto p-3 border-r border-[#ccc] relative" onMouseUp=${onUp} onClick=${unmark}>
+   <div class="sticky top-0 z-10 flex gap-2 mb-2"><button onClick=${()=>setHl(!hl)} class=${"text-xs px-2 py-1 rounded border "+(hl?"bg-yellow-300 text-black font-bold":"bg-white text-black")}>🖍 Highlighter ${hl?"ON (select text; click a highlight to remove)":"OFF"}</button></div>
+   <${Profile} key=${c.caseId} c=${c}/>
+   <div class="card mt-3 border border-[#ccc]"><button class="w-full text-left font-bold p-2 bg-[#8CE0FF]" onClick=${()=>setPad(!pad)}>${pad?"▾":"▸"} Scratchpad / Clinical Notes</button>${pad&&html`<textarea value=${notes[c.caseId]||""} onClick=${e=>e.stopPropagation()} onChange=${e=>setNotes({...notes,[c.caseId]:e.target.value})} rows="8" class="w-full p-2 text-sm bg-white text-black" placeholder="Differentials, frameworks…"></textarea>`}</div>
+  </div>
+  <div class="md:w-1/2 overflow-auto p-3">
+   <div class=${"bg-[#001F5B] text-white flex items-center justify-between px-3 py-2.5 "+(left<=120?"pulse":"")}><div class="font-bold text-lg">Case Questions · ${idx+1}/${cases.length}</div><div class=${"font-mono text-lg font-bold "+(left<=120?"text-red-300":"")}>${fmt(left)}</div></div>
+   ${c.questions.map(q=>html`<${Q} key=${c.caseId+q.questionNumber} q=${q} val=${(ans[c.caseId]||{})[q.questionNumber]||""} set=${v=>setA(q.questionNumber,v)} dict=${dict}/>`)}
+   <div class="bg-[#8CE0FF] text-black font-bold p-3 border border-t-0 border-[#ccc]">Please present your responses to these questions in the order that they appear.</div>
+   <div class="mt-3 flex gap-3 items-center"><button class="bg-[#001F5B] text-white px-3 py-1.5 rounded text-sm" onClick=${()=>{if(nx){setNx(false);advance()}else{setNx(true);setTimeout(()=>setNx(false),4000)}}}>${nx?"Click again to confirm":idx<cases.length-1?"Next case →":"Finish & Submit"}</button><button class="text-sm underline" onClick=${()=>setStage("setup")}>← Back to setup</button></div>
+  </div></div>`}
+ ${toast&&html`<div class="fixed bottom-4 left-1/2 -translate-x-1/2 bg-black text-white text-sm px-4 py-2 rounded shadow z-50 max-w-[90%]">${toast}${toast.includes("ChatGPT")&&html` <a href="https://chatgpt.com/" target="_blank" rel="noopener noreferrer" class="underline text-green-300 font-semibold">Open ChatGPT</a>`}</div>`}
+ ${modal&&html`<${Modal} ...${modal} onClose=${()=>setModal(null)}/>`}
+ </div>`}
+ReactDOM.createRoot(document.getElementById("root")).render(html`<${App}/>`);
+</script></body></html>
