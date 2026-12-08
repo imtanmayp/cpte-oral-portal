@@ -175,7 +175,7 @@ function App(){
  const btn="bg-white text-[#001F5B] font-semibold text-xs px-2 py-1 rounded";
  return html`<div class="h-full flex flex-col">
  <div class="bg-[#001F5B] text-white px-3 py-2 flex flex-wrap items-center gap-2">
-  <div class="font-bold mr-auto">CPTE Oral Assessment Simulation Portal</div>
+  <div class="font-bold mr-auto">CPTE Oral Assessment Portal</div>
   ${cases.length>0&&!(mode==="exam"&&stage==="exam")&&html`<select value=${idx} onChange=${e=>{setIdx(+e.target.value);if(mode==="practice"&&stage==="exam")setLeft(900);else setStage("setup")}} class="text-black text-xs p-1 rounded">${cases.map((k,i)=>html`<option key=${i} value=${i}>${k.caseId} – ${k.clientProfile.clientName}</option>`)}</select>`}
   <label class=${btn+" cursor-pointer"}>Import Cases (JSON)<input type="file" accept=".json" class="hidden" onChange=${e=>onFile(e.target.files[0])}/></label>
   <button class=${btn} onClick=${sample}>Load Sample Case</button>
