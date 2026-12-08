@@ -88,6 +88,7 @@ ${[["Client name",p.clientName],["Age",p.age],["Gender",p.gender],["Occupation",
 function Q({q,val,set,dict}){
  const [rec,setRec]=useState(false),[interim,setInterim]=useState(""),[el,setEl]=useState(0),[lvl,setLvl]=useState(0),[err,setErr]=useState(""),[cf,setCf]=useState(false);
  const R=useRef({}),V=useRef(val);V.current=val;
+ const isMobile=/Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
  const add=t=>{const cur=V.current;set(cur+(cur&&!/\s$/.test(cur)?" ":"")+t.trim())};
  const stop=()=>{const r=R.current;r.active=false;if(r.unsubs){r.unsubs.forEach(f=>f&&f());r.unsubs=null;try{dict.stop().catch(()=>{})}catch(e){}}
   try{r.rec&&r.rec.stop()}catch(e){}r.rec=null;clearInterval(r.tm);cancelAnimationFrame(r.raf);r.stream&&r.stream.getTracks().forEach(t=>t.stop());r.stream=null;r.ctx&&r.ctx.close().catch(()=>{});r.ctx=null;setRec(false);setInterim("");setLvl(0)};
@@ -97,19 +98,24 @@ function Q({q,val,set,dict}){
    r.unsubs=[dict.onPartial(({text})=>setInterim(text)),dict.onFinal(({text})=>{add(text);setInterim("")}),dict.onState(({state})=>{if(state==="idle"&&r.active)stop()})];
    try{await dict.start()}catch(e){stop();if(!e||e.code!=="stopped")setErr(e&&e.code==="not_granted"?"Microphone not allowed. Allow it when prompted, then retry.":"Dictation unavailable: "+((e&&e.message)||"error"))}
    return}
-  if(!SR){setErr("Speech recognition is not supported in this browser. Use Chrome or Edge, or type your answer.");return}
-  try{r.stream=await navigator.mediaDevices.getUserMedia({audio:true})}catch(e){setErr("Microphone blocked ("+(e.name||"error")+"). If this view is embedded, open the artifact in its own browser tab and allow the mic.");return}
+  if(!SR){setErr(isMobile?"Browser voice recognition unavailable. Tap the answer box and use your phone keyboard's mic button.":"Speech recognition is not supported in this browser. Use Chrome or Edge, or type your answer.");return}
   r.active=true;setRec(true);
-  const mk=()=>{const rc=new SR();rc.continuous=true;rc.interimResults=true;rc.lang="en-CA";
+  const mk=()=>{const rc=new SR();rc.continuous=!isMobile;rc.interimResults=true;rc.lang="en-CA";
    rc.onresult=e=>{let f="",i="";for(let k=e.resultIndex;k<e.results.length;k++){const t=e.results[k][0].transcript;e.results[k].isFinal?f+=t:i+=t}
     if(f)add(f);setInterim(i)};
-   rc.onerror=e=>{if(e.error==="not-allowed"||e.error==="service-not-allowed"){setErr("Speech service permission denied.");stop()}};
-   rc.onend=()=>{if(r.active){setTimeout(()=>{if(r.active){try{r.rec=mk();r.rec.start()}catch(e){}}},150)}};
+   rc.onerror=e=>{if(e.error==="not-allowed"||e.error==="service-not-allowed"){setErr(isMobile?"Microphone permission denied. Check browser site permissions or use your keyboard's mic.":"Speech service permission denied.");stop()}};
+   rc.onend=()=>{setInterim("");if(r.active){setTimeout(()=>{if(r.active){try{r.rec=mk();r.rec.start()}catch(e){}}},isMobile?250:150)}};
    return rc};
-  r.rec=mk();try{r.rec.start()}catch(e){}
+  try{r.rec=mk();r.rec.start()}catch(e){setErr(isMobile?"Could not start voice recording. Try your keyboard's mic button in the answer box.":"Microphone blocked or unavailable.");stop();return}
   r.tm=setInterval(()=>setEl(x=>x+1),1000);
-  try{const c=new AudioContext(),a=c.createAnalyser();c.createMediaStreamSource(r.stream).connect(a);r.ctx=c;const d=new Uint8Array(a.frequencyBinCount);
-   const loop=()=>{a.getByteTimeDomainData(d);let m=0;d.forEach(v=>m=Math.max(m,Math.abs(v-128)));setLvl(Math.min(100,m*1.6));r.raf=requestAnimationFrame(loop)};loop()}catch(e){}
+  if(!isMobile&&navigator.mediaDevices&&navigator.mediaDevices.getUserMedia){
+   navigator.mediaDevices.getUserMedia({audio:true}).then(stream=>{
+    if(!r.active){stream.getTracks().forEach(t=>t.stop());return}
+    r.stream=stream;
+    try{const c=new AudioContext(),a=c.createAnalyser();c.createMediaStreamSource(stream).connect(a);r.ctx=c;const d=new Uint8Array(a.frequencyBinCount);
+     const loop=()=>{a.getByteTimeDomainData(d);let m=0;d.forEach(v=>m=Math.max(m,Math.abs(v-128)));setLvl(Math.min(100,m*1.6));r.raf=requestAnimationFrame(loop)};loop()}catch(e){}
+   }).catch(()=>{})
+  }
  };
  const words=wc(val+" "+interim),wpm=el>5?Math.round(words/(el/60)):0;
  return html`<div class="border border-t-0 border-[#ccc] p-3 card">
